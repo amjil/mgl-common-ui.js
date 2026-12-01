@@ -432,6 +432,9 @@ function installDrag(selector) {
   const cleanups = new Map()
 
   const bindAll = (root = document) => {
+    if (root instanceof Element && root.matches?.(`${selector}[data-mn-drag], [data-mn-drag]`)) {
+      if (!cleanups.has(root)) cleanups.set(root, bindDrag(root))
+    }
     const nodes = root.querySelectorAll?.(`${selector}[data-mn-drag], [data-mn-drag]`) ?? []
     for (const el of nodes) {
       if (cleanups.has(el)) continue
@@ -439,14 +442,30 @@ function installDrag(selector) {
     }
   }
 
+  const unbindDetached = (root) => {
+    if (!(root instanceof Element)) return
+    const check = (el) => {
+      if (!el.isConnected && cleanups.has(el)) {
+        cleanups.get(el)()
+        cleanups.delete(el)
+      }
+    }
+    check(root)
+    for (const el of root.querySelectorAll?.("[data-mn-drag]") ?? []) {
+      check(el)
+    }
+  }
+
   bindAll()
 
   const observer = new MutationObserver((records) => {
     for (const record of records) {
+      for (const node of record.removedNodes) {
+        unbindDetached(node)
+      }
       for (const node of record.addedNodes) {
         if (!(node instanceof Element)) continue
-        if (node.matches?.("[data-mn-drag]")) bindAll(node.parentElement || document)
-        else bindAll(node)
+        bindAll(node)
       }
     }
   })
