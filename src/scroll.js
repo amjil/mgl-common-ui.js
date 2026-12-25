@@ -289,6 +289,8 @@ function installKeyboard(selector) {
  */
 export function bindDrag(el) {
   if (!el || el.dataset.mnDragBound === "1") return () => {}
+  // Let touch devices use native compositor momentum scrolling
+  if (window.matchMedia?.("(pointer: coarse)").matches) return () => {}
   el.dataset.mnDragBound = "1"
   el.style.touchAction = "none"
 

@@ -131,13 +131,16 @@
   overflow-y: hidden;
   overscroll-behavior-x: none;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
   line-height: 1.75;
   font-family: var(--mn-font-script);
 }
 
-/* Link-dense galleries: JS sets this when data-mn-drag is present. */
-.mn-surface[data-mn-drag] {
-  touch-action: none;
+/* Mouse drag on fine pointers only; touch keeps native compositor scrolling. */
+@media (hover: hover) and (pointer: fine) {
+  .mn-surface[data-mn-drag] {
+    touch-action: none;
+  }
 }
 
 .mn-surface-inner {
@@ -535,5 +538,99 @@ mn-select > option {
 
   .mn-surface::-webkit-scrollbar {
     height: 0;
+  }
+}
+
+/* Pull-Right-to-Refresh (Vertical-LR Left Edge) */
+.mn-ptr-host {
+  position: relative;
+}
+
+.mn-ptr-host > .mn-surface-inner {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mn-ptr-host > .mn-surface-inner.mn-ptr-pulling {
+  transition: none;
+}
+
+.mn-ptr-indicator {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 25;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  writing-mode: horizontal-tb;
+}
+
+.mn-ptr-indicator[hidden] {
+  display: none;
+}
+
+.mn-ptr-pill {
+  writing-mode: vertical-lr;
+  -webkit-writing-mode: vertical-lr;
+  text-orientation: mixed;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.7rem 0.36rem;
+  border-radius: 999px;
+  background: var(--mn-surface, #ffffff);
+  border: 1px solid var(--mn-line-strong, rgba(30, 58, 138, 0.18));
+  color: var(--mn-muted, #5f7490);
+  box-shadow: 0 2px 10px rgba(15, 35, 70, 0.08);
+  white-space: nowrap;
+}
+
+.mn-ptr-indicator.is-ready .mn-ptr-pill,
+.mn-ptr-indicator.is-refreshing .mn-ptr-pill {
+  border-color: var(--mn-accent, #2563eb);
+  color: var(--mn-accent-deep, var(--mn-accent, #1d4ed8));
+}
+
+.mn-ptr-arrow {
+  writing-mode: horizontal-tb;
+  flex-shrink: 0;
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mn-ptr-indicator.is-ready .mn-ptr-arrow {
+  transform: rotate(180deg);
+}
+
+.mn-ptr-spinner {
+  display: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 2px solid var(--mn-line-strong, rgba(30, 58, 138, 0.2));
+  border-top-color: var(--mn-accent, #2563eb);
+  flex-shrink: 0;
+  animation: mn-ptr-spin 0.8s linear infinite;
+}
+
+.mn-ptr-indicator.is-refreshing .mn-ptr-arrow {
+  display: none;
+}
+
+.mn-ptr-indicator.is-refreshing .mn-ptr-spinner {
+  display: inline-block;
+}
+
+.mn-ptr-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@keyframes mn-ptr-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
