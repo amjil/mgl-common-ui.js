@@ -313,6 +313,7 @@ export function bindDrag(el) {
     if (event.pointerType === "touch") return
     if (!event.isPrimary || event.button !== 0) return
     if (isEditable(event.target)) return
+    if (el.dataset.mnPtrActive === "1") return
     touchMode = false
     pointerId = event.pointerId
     startX = lastX = event.clientX
@@ -324,13 +325,38 @@ export function bindDrag(el) {
 
   const onPointerMove = (event) => {
     if (touchMode || !dragging || event.pointerId !== pointerId) return
+    if (el.dataset.mnPtrActive === "1") {
+      dragging = false
+      activated = false
+      pointerId = null
+      try {
+        el.releasePointerCapture(event.pointerId)
+      } catch {
+        /* ignore */
+      }
+      return
+    }
+
     const dx = event.clientX - lastX
     const dy = event.clientY - lastY
     lastX = event.clientX
     lastY = event.clientY
 
     if (!activated) {
-      if (Math.hypot(event.clientX - startX, event.clientY - startY) < DRAG_THRESHOLD) {
+      const totalX = event.clientX - startX
+      const totalY = event.clientY - startY
+      if (Math.hypot(totalX, totalY) < DRAG_THRESHOLD) {
+        return
+      }
+      // Yield to pull-right-to-refresh when pulling right from the left edge
+      if (
+        el.classList.contains("mn-ptr-host") &&
+        el.scrollLeft <= 2 &&
+        totalX > 0 &&
+        Math.abs(totalX) >= Math.abs(totalY)
+      ) {
+        dragging = false
+        pointerId = null
         return
       }
       activated = true

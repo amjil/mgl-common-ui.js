@@ -1,21 +1,26 @@
-const TOUCH_IGNORE_SELECTOR = 'input, textarea, [contenteditable="true"]';
-const MOUSE_IGNORE_SELECTOR = 'button, a, input, textarea, [contenteditable="true"]';
+const TOUCH_IGNORE_SELECTOR = 'input, textarea, [contenteditable="true"], [data-mn-ptr-ignore]'
+const MOUSE_IGNORE_SELECTOR =
+  'button, a, input, textarea, [contenteditable="true"], [data-mn-ptr-ignore]'
 
 const DEFAULT_LABELS = {
-  pull: 'ᠲᠠᠲᠠᠵᠤ ᠰᠢᠨᠡᠴᠢᠯᠡᠬᠦ',
-  release: 'ᠲᠠᠯᠪᠢᠵᠤ ᠰᠢᠨᠡᠴᠢᠯᠡᠬᠦ',
-  refreshing: 'ᠰᠢᠨᠡᠴᠢᠯᠡᠵᠦ ᠪᠠᠢᠨ᠎ᠠ…',
-};
+  pull: "ᠲᠠᠲᠠᠵᠤ ᠰᠢᠨᠡᠴᠢᠯᠡᠬᠦ",
+  release: "ᠲᠠᠯᠪᠢᠵᠤ ᠰᠢᠨᠡᠴᠢᠯᠡᠬᠦ",
+  refreshing: "ᠰᠢᠨᠡᠴᠢᠯᠡᠵᠦ ᠪᠠᠢᠨ᠎ᠠ…",
+}
+
+function isElementNode(v) {
+  return Boolean(v && typeof v === "object" && v.nodeType === 1)
+}
 
 function hasScrolledInnerX(target, boundary) {
-  let node = target instanceof HTMLElement ? target : null;
+  let node = isElementNode(target) ? target : null
   while (node && node !== boundary) {
     if (node.scrollWidth > node.clientWidth + 1 && node.scrollLeft > 2) {
-      return true;
+      return true
     }
-    node = node.parentElement;
+    node = node.parentElement
   }
-  return false;
+  return false
 }
 
 /**
@@ -23,7 +28,8 @@ function hasScrolledInnerX(target, boundary) {
  * @param {HTMLElement} surface
  * @param {object} options
  * @param {() => Promise<void> | void} options.onRefresh
- * @param {HTMLElement | null} [options.content] - Inner element to translate (defaults to `.mn-surface-inner`)
+ * @param {(err: unknown) => void} [options.onError]
+ * @param {HTMLElement | null} [options.content]
  * @param {boolean | (() => boolean)} [options.enabled=true]
  * @param {number} [options.threshold=72]
  * @param {number} [options.maxPull=112]
@@ -32,28 +38,29 @@ function hasScrolledInnerX(target, boundary) {
  * @returns {{ setEnabled(v: boolean): void, destroy(): void }}
  */
 export function attachPullRightRefresh(surface, options = {}) {
-  if (!surface || typeof options.onRefresh !== 'function') {
-    return { setEnabled() {}, destroy() {} };
+  if (!surface || typeof options.onRefresh !== "function") {
+    return {setEnabled() {}, destroy() {}}
   }
 
-  const threshold = options.threshold ?? 72;
-  const maxPull = options.maxPull ?? 112;
-  const holdDistance = options.holdDistance ?? 54;
-  const labels = { ...DEFAULT_LABELS, ...(options.labels || {}) };
+  const threshold = options.threshold ?? 72
+  const maxPull = options.maxPull ?? 112
+  const holdDistance = options.holdDistance ?? 54
+  const labels = {...DEFAULT_LABELS, ...(options.labels || {})}
   const getContent = () =>
-    options.content || surface.querySelector(':scope > .mn-surface-inner');
+    options.content || surface.querySelector(":scope > .mn-surface-inner")
 
-  let enabledFlag = typeof options.enabled === 'boolean' ? options.enabled : true;
+  let enabledFlag = typeof options.enabled === "boolean" ? options.enabled : true
   const isEnabled = () =>
-    typeof options.enabled === 'function' ? Boolean(options.enabled()) : enabledFlag;
+    typeof options.enabled === "function" ? Boolean(options.enabled()) : enabledFlag
 
-  surface.classList.add('mn-ptr-host');
+  surface.classList.add("mn-ptr-host")
+  const initialContent = getContent()
+  if (initialContent) initialContent.classList.add("mn-ptr-content")
 
-  // Built-in indicator pill injected into the surface
-  const indicator = document.createElement('div');
-  indicator.className = 'mn-ptr-indicator';
-  indicator.setAttribute('aria-live', 'polite');
-  indicator.hidden = true;
+  const indicator = document.createElement("div")
+  indicator.className = "mn-ptr-indicator"
+  indicator.setAttribute("aria-live", "polite")
+  indicator.hidden = true
   indicator.innerHTML = `
     <div class="mn-ptr-pill">
       <span class="mn-ptr-spinner" aria-hidden="true"></span>
@@ -62,213 +69,230 @@ export function attachPullRightRefresh(surface, options = {}) {
       </svg>
       <span class="mn-ptr-label mn-text"></span>
     </div>
-  `;
-  const labelEl = indicator.querySelector('.mn-ptr-label');
-  surface.prepend(indicator);
+  `
+  const labelEl = indicator.querySelector(".mn-ptr-label")
+  surface.prepend(indicator)
 
-  let mode = 'none'; // 'none' | 'touch' | 'mouse'
-  let lockedAxis = 'none';
-  let startX = 0;
-  let startY = 0;
-  let pullDistance = 0;
-  let isPulling = false;
-  let isRefreshing = false;
-  let suppressClickUntil = 0;
+  let destroyed = false
+  let mode = "none" // "none" | "touch" | "mouse"
+  let lockedAxis = "none"
+  let startX = 0
+  let startY = 0
+  let pullDistance = 0
+  let isPulling = false
+  let isRefreshing = false
+  let suppressClickUntil = 0
 
   function damp(dx) {
-    if (dx <= 0) return 0;
-    return Math.min(maxPull, Math.round(maxPull * (1 - Math.exp(-dx / 150))));
+    if (dx <= 0) return 0
+    return Math.min(maxPull, Math.round(maxPull * (1 - Math.exp(-dx / 150))))
   }
 
   function render() {
-    const contentEl = getContent();
-    const visible = pullDistance > 0 || isRefreshing;
-    const ready = pullDistance >= threshold;
+    if (destroyed) return
+    const contentEl = getContent()
+    const visible = pullDistance > 0 || isRefreshing
+    const ready = pullDistance >= threshold
+    const progress = isRefreshing ? 1 : Math.min(1, pullDistance / threshold)
 
-    indicator.hidden = !visible;
-    indicator.style.width = `${pullDistance}px`;
-    indicator.classList.toggle('is-ready', ready && !isRefreshing);
-    indicator.classList.toggle('is-refreshing', isRefreshing);
+    if (isPulling) surface.dataset.mnPtrActive = "1"
+    else delete surface.dataset.mnPtrActive
+
+    indicator.hidden = !visible
+    indicator.style.width = `${pullDistance}px`
+    indicator.style.opacity = visible ? String(Math.max(0.25, progress)) : "0"
+    indicator.classList.toggle("is-ready", ready && !isRefreshing)
+    indicator.classList.toggle("is-refreshing", isRefreshing)
 
     if (labelEl) {
       labelEl.textContent = isRefreshing
         ? labels.refreshing
         : ready
           ? labels.release
-          : labels.pull;
+          : labels.pull
     }
 
     if (contentEl) {
-      contentEl.classList.toggle('mn-ptr-pulling', isPulling);
-      contentEl.style.transform = pullDistance > 0 ? `translateX(${pullDistance}px)` : '';
+      contentEl.classList.add("mn-ptr-content")
+      contentEl.classList.toggle("mn-ptr-pulling", isPulling)
+      contentEl.style.transform = pullDistance > 0 ? `translateX(${pullDistance}px)` : ""
     }
   }
 
   function resetGesture() {
-    mode = 'none';
-    lockedAxis = 'none';
-    isPulling = false;
+    mode = "none"
+    lockedAxis = "none"
+    isPulling = false
     if (!isRefreshing) {
-      pullDistance = 0;
+      pullDistance = 0
     }
-    render();
+    render()
   }
 
   async function finishGesture() {
-    if (mode === 'none') return;
-    const wasDragging = pullDistance > 6;
-    const shouldRefresh = isPulling && pullDistance >= threshold && !isRefreshing;
+    if (destroyed || mode === "none") return
+    const wasDragging = pullDistance > 6
+    const shouldRefresh = isPulling && pullDistance >= threshold && !isRefreshing
 
-    mode = 'none';
-    lockedAxis = 'none';
-    isPulling = false;
+    mode = "none"
+    lockedAxis = "none"
+    isPulling = false
 
     if (wasDragging) {
-      suppressClickUntil = Date.now() + 250;
+      suppressClickUntil = Date.now() + 250
     }
 
     if (!shouldRefresh) {
-      pullDistance = 0;
-      render();
-      return;
+      pullDistance = 0
+      render()
+      return
     }
 
-    isRefreshing = true;
-    pullDistance = holdDistance;
-    render();
+    isRefreshing = true
+    pullDistance = holdDistance
+    render()
     try {
-      await options.onRefresh();
+      await options.onRefresh()
+    } catch (err) {
+      options.onError?.(err)
     } finally {
-      isRefreshing = false;
-      pullDistance = 0;
-      render();
+      isRefreshing = false
+      pullDistance = 0
+      render()
     }
   }
 
   const onClickCapture = (e) => {
     if (Date.now() < suppressClickUntil) {
-      e.preventDefault();
-      e.stopPropagation();
+      e.preventDefault()
+      e.stopPropagation()
     }
-  };
+  }
 
   const onTouchStart = (e) => {
-    if (!isEnabled() || isRefreshing || e.touches.length !== 1) return;
-    if (surface.scrollLeft > 2) return;
-    const target = e.target instanceof HTMLElement ? e.target : null;
-    if (target?.closest(TOUCH_IGNORE_SELECTOR)) return;
-    if (hasScrolledInnerX(target, surface)) return;
+    if (destroyed || !isEnabled() || isRefreshing || e.touches.length !== 1) return
+    if (surface.scrollLeft > 2) return
+    const target = isElementNode(e.target) ? e.target : null
+    if (target?.closest?.(TOUCH_IGNORE_SELECTOR)) return
+    if (hasScrolledInnerX(target, surface)) return
 
-    mode = 'touch';
-    lockedAxis = 'none';
-    startX = e.touches[0].clientX;
-    startY = e.touches[0].clientY;
-  };
+    mode = "touch"
+    lockedAxis = "none"
+    startX = e.touches[0].clientX
+    startY = e.touches[0].clientY
+  }
 
   const onTouchMove = (e) => {
-    if (mode !== 'touch' || e.touches.length !== 1) return;
-    const dx = e.touches[0].clientX - startX;
-    const dy = e.touches[0].clientY - startY;
+    if (destroyed || mode !== "touch" || e.touches.length !== 1) return
+    const dx = e.touches[0].clientX - startX
+    const dy = e.touches[0].clientY - startY
 
-    if (lockedAxis === 'none') {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    if (lockedAxis === "none") {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
       if (dx <= 0 || Math.abs(dy) > Math.abs(dx) || surface.scrollLeft > 2) {
-        mode = 'none';
-        return;
+        mode = "none"
+        return
       }
-      lockedAxis = 'x';
-      isPulling = true;
+      lockedAxis = "x"
+      isPulling = true
     }
 
-    if (lockedAxis === 'x') {
+    if (lockedAxis === "x") {
       if (dx <= 0) {
-        pullDistance = 0;
-        render();
-        return;
+        pullDistance = 0
+        render()
+        return
       }
-      if (e.cancelable) e.preventDefault();
-      pullDistance = damp(dx);
-      render();
+      if (e.cancelable) e.preventDefault()
+      pullDistance = damp(dx)
+      render()
     }
-  };
+  }
 
   const onTouchEnd = () => {
-    if (mode === 'touch') void finishGesture();
-  };
+    if (mode === "touch") void finishGesture()
+  }
 
   const onMouseDown = (e) => {
-    if (!isEnabled() || isRefreshing || e.button !== 0) return;
-    if (surface.scrollLeft > 2) return;
-    const target = e.target instanceof HTMLElement ? e.target : null;
-    if (target?.closest(MOUSE_IGNORE_SELECTOR)) return;
-    if (hasScrolledInnerX(target, surface)) return;
+    if (destroyed || !isEnabled() || isRefreshing || e.button !== 0) return
+    if (surface.scrollLeft > 2) return
+    const target = isElementNode(e.target) ? e.target : null
+    if (target?.closest?.(MOUSE_IGNORE_SELECTOR)) return
+    if (hasScrolledInnerX(target, surface)) return
 
-    mode = 'mouse';
-    lockedAxis = 'none';
-    startX = e.clientX;
-    startY = e.clientY;
-  };
+    mode = "mouse"
+    lockedAxis = "none"
+    startX = e.clientX
+    startY = e.clientY
+  }
 
   const onMouseMove = (e) => {
-    if (mode !== 'mouse') return;
+    if (destroyed || mode !== "mouse") return
     if ((e.buttons & 1) === 0) {
-      void finishGesture();
-      return;
+      void finishGesture()
+      return
     }
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
+    const dx = e.clientX - startX
+    const dy = e.clientY - startY
 
-    if (lockedAxis === 'none') {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    if (lockedAxis === "none") {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return
       if (dx <= 0 || Math.abs(dy) > Math.abs(dx) || surface.scrollLeft > 2) {
-        mode = 'none';
-        return;
+        mode = "none"
+        return
       }
-      lockedAxis = 'x';
-      isPulling = true;
+      lockedAxis = "x"
+      isPulling = true
     }
 
-    if (lockedAxis === 'x') {
-      pullDistance = damp(dx);
-      render();
+    if (lockedAxis === "x") {
+      if (dx <= 0) {
+        pullDistance = 0
+        render()
+        return
+      }
+      pullDistance = damp(dx)
+      render()
     }
-  };
+  }
 
   const onMouseUp = () => {
-    if (mode === 'mouse') void finishGesture();
-  };
+    if (mode === "mouse") void finishGesture()
+  }
 
-  surface.addEventListener('click', onClickCapture, true);
-  surface.addEventListener('touchstart', onTouchStart, { passive: true });
-  surface.addEventListener('touchmove', onTouchMove, { passive: false });
-  surface.addEventListener('touchend', onTouchEnd, { passive: true });
-  surface.addEventListener('touchcancel', resetGesture, { passive: true });
-  surface.addEventListener('mousedown', onMouseDown);
-  window.addEventListener('mousemove', onMouseMove);
-  window.addEventListener('mouseup', onMouseUp);
+  surface.addEventListener("click", onClickCapture, true)
+  surface.addEventListener("touchstart", onTouchStart, {passive: true})
+  surface.addEventListener("touchmove", onTouchMove, {passive: false})
+  surface.addEventListener("touchend", onTouchEnd, {passive: true})
+  surface.addEventListener("touchcancel", resetGesture, {passive: true})
+  surface.addEventListener("mousedown", onMouseDown)
+  window.addEventListener("mousemove", onMouseMove)
+  window.addEventListener("mouseup", onMouseUp)
 
   return {
     setEnabled(next) {
-      enabledFlag = Boolean(next);
-      if (!enabledFlag) resetGesture();
+      enabledFlag = Boolean(next)
+      if (!enabledFlag) resetGesture()
     },
     destroy() {
-      surface.removeEventListener('click', onClickCapture, true);
-      surface.removeEventListener('touchstart', onTouchStart);
-      surface.removeEventListener('touchmove', onTouchMove);
-      surface.removeEventListener('touchend', onTouchEnd);
-      surface.removeEventListener('touchcancel', resetGesture);
-      surface.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
+      destroyed = true
+      surface.removeEventListener("click", onClickCapture, true)
+      surface.removeEventListener("touchstart", onTouchStart)
+      surface.removeEventListener("touchmove", onTouchMove)
+      surface.removeEventListener("touchend", onTouchEnd)
+      surface.removeEventListener("touchcancel", resetGesture)
+      surface.removeEventListener("mousedown", onMouseDown)
+      window.removeEventListener("mousemove", onMouseMove)
+      window.removeEventListener("mouseup", onMouseUp)
 
-      const contentEl = getContent();
+      const contentEl = getContent()
       if (contentEl) {
-        contentEl.classList.remove('mn-ptr-pulling');
-        contentEl.style.transform = '';
+        contentEl.classList.remove("mn-ptr-content", "mn-ptr-pulling")
+        contentEl.style.transform = ""
       }
-      surface.classList.remove('mn-ptr-host');
-      indicator.remove();
+      delete surface.dataset.mnPtrActive
+      surface.classList.remove("mn-ptr-host")
+      indicator.remove()
     },
-  };
+  }
 }

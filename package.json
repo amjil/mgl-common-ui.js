@@ -5,8 +5,12 @@
   "type": "module",
   "main": "./src/index.js",
   "module": "./src/index.js",
+  "types": "./src/index.d.ts",
   "exports": {
-    ".": "./src/index.js",
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
     "./style.css": "./styles/mgl-common-ui.css",
     "./mgl-common-ui.css": "./styles/mgl-common-ui.css"
   },
