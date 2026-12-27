@@ -15,6 +15,10 @@
  *   flex row     = top → bottom
  */
 
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
 @font-face {
   font-family: "Oyun Qagan Tig";
   src: url("/fonts/OyunQaganTig.ttf") format("truetype");
